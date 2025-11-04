@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ProAgenda - Professioneel Klant- & Betalingsbeheer</title>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
+    <!-- FullCalendar CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.css" rel="stylesheet" />
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['"Playfair Display"', 'serif'],
+                    },
+                    colors: {
+                        primary: '#1E40AF',
+                        secondary: '#0F766E',
+                        accent: '#DC2626',
+                        success: '#16A34A',
+                        warning: '#D97706',
+                        light: '#F8FAFC',
+                        dark: '#1E293B',
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Supabase JS Client - UMD (werkt in browser) -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0/dist/umd/supabase.min.js"></script>
+    <style>
+        :root { --sidebar-width: 280px; }
+        .sidebar { width: var(--sidebar-width); transition: all 0.3s ease; }
+        .sidebar.closed { width: 70px; }
+        .sidebar.closed .nav-text, .sidebar.closed .logo-text { display: none; }
+        .fc-theme-standard .fc-scrollgrid { border: 1px solid #e2e8f0; }
+        .fc .fc-button-primary { background-color: #1E40AF; border-color: #1E40AF; }
+        .fc .fc-button-primary:hover { background-color: #1E3A8A; border-color: #1E3A8A; }
+        .status-paid { @apply bg-success text-white px-3 py-1 rounded-full text-xs font-medium; }
+        .status-pending { @apply bg-warning text-white px-3 py-1 rounded-full text-xs font-medium; }
+        .status-overdue { @apply bg-accent text-white px-3 py-1 rounded-full text-xs font-medium; }
+        .card-hover { transition: all 0.3s ease; }
+        .card-hover:hover { transform: translateY(-4px); box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04); }
+        .gradient-bg { background: linear-gradient(135deg, #1E40AF 0%, #0F766E 100%); }
+        .blur-bg { backdrop-filter: blur(12px); background-color: rgba(255,255,255,0.85); }
+        .table-row-hover:hover { background-color: #f1f5f9; }
+        .animate-fade-in { animation: fadeIn 0.5s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body class="bg-light min-h-screen font-sans text-dark">
+    <!-- Login Modal -->
+    <div id="login-modal" class="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-6">
+            <h3 class="text-xl font-bold mb-4">Inloggen</h3>
+            <form id="login-form">
+                <div class="space-y-4">
+                    <input type="email" id="login-email" placeholder="Email" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary">
+                    <input type="password" id="login-password" placeholder="Wachtwoord" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary">
+                    <button type="submit" class="w-full bg-primary text-white py-2 rounded-lg hover:bg-blue-700">Inloggen</button>
+                </div>
+            </form>
+            <p class="text-center mt-3 text-sm text-gray-600">Geen account? Registreer via Supabase Dashboard.</p>
+        </div>
+    </div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar fixed top-0 left-0 h-full bg-white shadow-xl z-50 flex flex-col transition-all duration-300 hidden">
+        <div class="p-5 border-b border-gray-200">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-3">
+                    <div class="w-10 h-10 bg-gradient-to-br from-primary to-secondary rounded-lg flex items-center justify-center">
+                        <i class="fas fa-calendar-check text-white text-xl"></i>
+                    </div>
+                    <h1 class="text-xl font-bold text-dark logo-text">ProAgenda</h1>
+                </div>
+                <button id="toggleSidebar" class="text-gray-500 hover:text-dark transition">
+                    <i class="fas fa-bars text-xl"></i>
+                </button>
+            </div>
+        </div>
+        <nav class="flex-1 p-4 space-y-2">
+            <a href="#" data-page="dashboard" class="nav-item flex items-center space-x-3 p-3 rounded-lg text-dark hover:bg-primary hover:text-white transition-all group active">
+                <i class="fas fa-home w-5"></i>
+                <span class="nav-text">Dashboard</span>
+            </a>
+            <a href="#" data-page="calendar" class="nav-item flex items-center space-x-3 p-3 rounded-lg text-dark hover:bg-primary hover:text-white transition-all group">
+                <i class="fas fa-calendar-alt w-5"></i>
+                <span class="nav-text">Agenda</span>
+            </a>
+            <a href="#" data-page="clients" class="nav-item flex items-center space-x-3 p-3 rounded-lg text-dark hover:bg-primary hover:text-white transition-all group">
+                <i class="fas fa-users w-5"></i>
+                <span class="nav-text">Klanten</span>
+            </a>
+            <a href="#" data-page="payments" class="nav-item flex items-center space-x-3 p-3 rounded-lg text-dark hover:bg-primary hover:text-white transition-all group">
+                <i class="fas fa-euro-sign w-5"></i>
+                <span class="nav-text">Betalingen</span>
+            </a>
+            <a href="#" data-page="analytics" class="nav-item flex items-center space-x-3 p-3 rounded-lg text-dark hover:bg-primary hover:text-white transition-all group">
+                <i class="fas fa-chart-pie w-5"></i>
+                <span class="nav-text">Analytics</span>
+            </a>
+            <a href="#" data-page="settings" class="nav-item flex items-center space-x-3 p-3 rounded-lg text-dark hover:bg-primary hover:text-white transition-all group">
+                <i class="fas fa-cog w-5"></i>
+                <span class="nav-text">Instellingen</span>
+            </a>
+        </nav>
+        <div class="p-4 border-t border-gray-200">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 bg-gray-300 rounded-full flex items-center justify-center">
+                    <i class="fas fa-user text-gray-600"></i>
+                </div>
+                <div id="user-info" class="logo-text hidden">
+                    <p class="text-sm font-medium" id="user-name">Laden...</p>
+                    <p class="text-xs text-gray-500" id="user-email">Laden...</p>
+                </div>
+                <button id="logout-btn" class="hidden text-gray-500 hover:text-dark transition ml-auto">
+                    <i class="fas fa-sign-out-alt"></i>
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main id="main-content" class="ml-[var(--sidebar-width)] transition-all duration-300 min-h-screen hidden">
+        <div class="p-6">
+            <!-- Dashboard Page -->
+            <div id="dashboard-page" class="page animate-fade-in">
+                <div class="mb-8">
+                    <h2 class="text-3xl font-bold text-dark flex items-center">
+                        <i class="fas fa-home mr-3 text-primary"></i> Dashboard
+                    </h2>
+                    <p class="text-gray-600 mt-1">Overzicht van uw bedrijfsprestaties</p>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+                    <div class="bg-white p-6 rounded-xl shadow-sm card-hover border border-gray-100">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-sm text-gray-500">Totaal Klanten</p>
+                                <p id="total-clients" class="text-3xl font-bold text-dark mt-1">0</p>
+                            </div>
+                            <div class="w-12 h-12 bg-primary bg-opacity-10 rounded-lg flex items-center justify-center">
+                                <i class="fas fa-users text-primary text-xl"></i>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm card-hover border border-gray-100">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-sm text-gray-500">Afspraken Vandaag</p>
+                                <p id="today-appointments" class="text-3xl font-bold text-dark mt-1">0</p>
+                            </div>
+                            <div class="w-12 h-12 bg-secondary bg-opacity-10 rounded-lg flex items-center justify-center">
+                                <i class="fas fa-calendar-day text-secondary text-xl"></i>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm card-hover border border-gray-100">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-sm text-gray-500">Openstaand Bedrag</p>
+                                <p id="pending-amount" class="text-3xl font-bold text-warning mt-1">€0</p>
+                            </div>
+                            <div class="w-12 h-12 bg-warning bg-opacity-10 rounded-lg flex items-center justify-center">
+                                <i class="fas fa-exclamation-triangle text-warning text-xl"></i>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm card-hover border border-gray-100">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-sm text-gray-500">Totaal Betaald</p>
+                                <p id="total-paid" class="text-3xl font-bold text-success mt-1">€0</p>
+                            </div>
+                            <div class="w-12 h-12 bg-success bg-opacity-10 rounded-lg flex items-center justify-center">
+                                <i class="fas fa-check-circle text-success text-xl"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <h3 class="text-lg font-semibold mb-4">Maandelijkse Inkomsten</h3>
+                        <canvas id="monthlyRevenueChart"></canvas>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <h3 class="text-lg font-semibold mb-4">Betalingsstatus</h3>
+                        <canvas id="paymentStatusChart"></canvas>
+                    </div>
+                </div>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+                    <h3 class="text-lg font-semibold mb-4">Recente Activiteit</h3>
+                    <div id="recent-activity" class="space-y-3"></div>
+                </div>
+            </div>
+
+            <!-- Calendar Page -->
+            <div id="calendar-page" class="page hidden animate-fade-in">
+                <div class="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <h2 class="text-3xl font-bold text-dark flex items-center">
+                            <i class="fas fa-calendar-alt mr-3 text-primary"></i> Agenda
+                        </h2>
+                        <p class="text-gray-600 mt-1">Beheer al uw consultaties</p>
+                    </div>
+                    <button id="add-appointment-btn" class="mt-4 sm:mt-0 bg-primary text-white px-5 py-2.5 rounded-lg hover:bg-blue-700 transition flex items-center">
+                        <i class="fas fa-plus mr-2"></i> Nieuwe Afspraak
+                    </button>
+                </div>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
+                    <div id="calendar"></div>
+                </div>
+            </div>
+
+            <!-- Clients Page -->
+            <div id="clients-page" class="page hidden animate-fade-in">
+                <div class="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <h2 class="text-3xl font-bold text-dark flex items-center">
+                            <i class="fas fa-users mr-3 text-primary"></i> Klanten
+                        </h2>
+                        <p class="text-gray-600 mt-1">Beheer al uw klanten</p>
+                    </div>
+                    <button id="add-client-btn" class="mt-4 sm:mt-0 bg-primary text-white px-5 py-2.5 rounded-lg hover:bg-blue-700 transition flex items-center">
+                        <i class="fas fa-plus mr-2"></i> Nieuwe Klant
+                    </button>
+                </div>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                    <div class="p-4 border-b border-gray-200">
+                        <input type="text" id="client-search" placeholder="Zoek klant..." class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary">
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Naam</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Telefoon</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Totaal Betaald</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Openstaand</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Acties</th>
+                                </tr>
+                            </thead>
+                            <tbody id="clients-table-body" class="bg-white divide-y divide-gray-200"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Payments Page -->
+            <div id="payments-page" class="page hidden animate-fade-in">
+                <div class="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <h2 class="text-3xl font-bold text-dark flex items-center">
+                            <i class="fas fa-euro-sign mr-3 text-primary"></i> Betalingen
+                        </h2>
+                        <p class="text-gray-600 mt-1">Volg al uw betalingen op</p>
+                    </div>
+                    <button id="add-payment-btn" class="mt-4 sm:mt-0 bg-primary text-white px-5 py-2.5 rounded-lg hover:bg-blue-700 transition flex items-center">
+                        <i class="fas fa-plus mr-2"></i> Betaling Reg.
+                    </button>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+                    <div class="bg-white p-6 rounded-xl shadow-sm card-hover border border-gray-100">
+                        <h4 class="font-medium text-gray-500">Totaal Facturen</h4>
+                        <p id="total-invoices" class="text-2xl font-bold mt-1">0</p>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm card-hover border border-gray-100">
+                        <h4 class="font-medium text-success">Betaald</h4>
+                        <p id="paid-invoices" class="text-2xl font-bold mt-1 text-success">0</p>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm card-hover border border-gray-100">
+                        <h4 class="font-medium text-warning">Openstaand</h4>
+                        <p id="pending-invoices" class="text-2xl font-bold mt-1 text-warning">0</p>
+                    </div>
+                </div>
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                    <div class="p-4 border-b border-gray-200">
+                        <input type="text" id="payment-search" placeholder="Zoek betaling..." class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary">
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Klant</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Factuur</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Bedrag</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Vervaldatum</th>
+                                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Acties</th>
+                                </tr>
+                            </thead>
+                            <tbody id="payments-table-body" class="bg-white divide-y divide-gray-200"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Analytics Page -->
+            <div id="analytics-page" class="page hidden animate-fade-in">
+                <div class="mb-8">
+                    <h2 class="text-3xl font-bold text-dark flex items-center">
+                        <i class="fas fa-chart-pie mr-3 text-primary"></i> Analytics
+                    </h2>
+                    <p class="text-gray-600 mt-1">Diepgaande inzichten in uw bedrijf</p>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <h3 class="text-lg font-semibold mb-4">Inkomsten per Maand</h3>
+                        <canvas id="revenueTrendChart"></canvas>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <h3 class="text-lg font-semibold mb-4">Top Klanten</h3>
+                        <canvas id="topClientsChart"></canvas>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <h3 class="text-lg font-semibold mb-4">Betalingsgedrag</h3>
+                        <canvas id="paymentBehaviorChart"></canvas>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <h3 class="text-lg font-semibold mb-4">Afspraak Frequentie</h3>
+                        <canvas id="appointmentFrequencyChart"></canvas>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div class="bg-gradient-to-br from-primary to-blue-700 text-white p-6 rounded-xl shadow-lg">
+                        <h4 class="text-sm font-medium opacity-90">Gem. Betalingstermijn</h4>
+                        <p id="avg-payment-days" class="text-3xl font-bold mt-2">0 dagen</p>
+                    </div>
+                    <div class="bg-gradient-to-br from-success to-green-700 text-white p-6 rounded-xl shadow-lg">
+                        <h4 class="text-sm font-medium opacity-90">Klantretentie</h4>
+                        <p id="retention-rate" class="text-3xl font-bold mt-2">0%</p>
+                    </div>
+                    <div class="bg-gradient-to-br from-secondary to-teal-700 text-white p-6 rounded-xl shadow-lg">
+                        <h4 class="text-sm font-medium opacity-90">Gem. Factuurbedrag</h4>
+                        <p id="avg-invoice" class="text-3xl font-bold mt-2">€0</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Settings Page -->
+            <div id="settings-page" class="page hidden animate-fade-in">
+                <div class="mb-8">
+                    <h2 class="text-3xl font-bold text-dark flex items-center">
+                        <i class="fas fa-cog mr-3 text-primary"></i> Instellingen
+                    </h2>
+                    <p class="text-gray-600 mt-1">Beheer uw applicatie-instellingen</p>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <h3 class="text-lg font-semibold mb-4">Bedrijfsgegevens</h3>
+                        <form id="company-form">
+                            <div class="space-y-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Bedrijfsnaam</label>
+                                    <input type="text" id="company-name" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Adres</label>
+                                    <input type="text" id="company-address" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary">
+                                </div>
+                                <button type="submit" class="bg-primary text-white px-5 py-2 rounded-lg hover:bg-blue-700 transition">Opslaan</button>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <h3 class="text-lg font-semibold mb-4">Factuur Instellingen</h3>
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Standaard Betalingstermijn (dagen)</label>
+                                <input type="number" id="default-payment-term" value="30" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Factuur Prefix</label>
+                                <input type="text" id="invoice-prefix" value="FAC-" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary">
+                            </div>
+                            <button onclick="saveInvoiceSettings()" class="bg-primary text-white px-5 py-2 rounded-lg hover:bg-blue-700 transition">Opslaan</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modals -->
+    <!-- Client Modal -->
+    <div id="client-modal" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-6 animate-fade-in">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold" id="client-modal-title">Nieuwe Klant</h3>
+                <button onclick="closeModal('client-modal')" class="text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <form id="client-form">
+                <input type="hidden" id="client-id">
+                <div class="space-y-4">
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Voornaam</label><input type="text" id="client-firstname" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"></div>
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Achternaam</label><input type="text" id="client-lastname" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"></div>
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Email</label><input type="email" id="client-email" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"></div>
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Telefoon</label><input type="tel" id="client-phone" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"></div>
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Adres</label><textarea id="client-address" rows="2" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"></textarea></div>
+                </div>
+                <div class="mt-6 flex justify-end space-x-3">
+                    <button type="button" onclick="closeModal('client-modal')" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">Annuleren</button>
+                    <button type="submit" class="bg-primary text-white px-5 py-2 rounded-lg hover:bg-blue-700 transition">Opslaan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Appointment Modal -->
+    <div id="appointment-modal" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-6 animate-fade-in">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold" id="appointment-modal-title">Nieuwe Afspraak</h3>
+                <button onclick="closeModal('appointment-modal')" class="text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <form id="appointment-form">
+                <input type="hidden" id="appointment-id">
+                <div class="space-y-4">
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Klant</label><select id="appointment-client" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"><option value="">Selecteer klant</option></select></div>
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Datum & Tijd</label><input type="datetime-local" id="appointment-datetime" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"></div>
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Duur (minuten)</label><input type="number" id="appointment-duration" value="60" min="15" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"></div>
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Notities</label><textarea id="appointment-notes" rows="3" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"></textarea></div>
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Factuurbedrag (€)</label><input type="number" step="0.01" id="appointment-amount" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"></div>
+                </div>
+                <div class="mt-6 flex justify-end space-x-3">
+                    <button type="button" onclick="closeModal('appointment-modal')" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">Annuleren</button>
+                    <button type="submit" class="bg-primary text-white px-5 py-2 rounded-lg hover:bg-blue-700 transition">Opslaan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Payment Modal -->
+    <div id="payment-modal" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-6 animate-fade-in">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-xl font-bold">Betaling Registreren</h3>
+                <button onclick="closeModal('payment-modal')" class="text-gray-400 hover:text-gray-600">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <form id="payment-form">
+                <div class="space-y-4">
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Factuur / Afspraak</label><select id="payment-appointment" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"><option value="">Selecteer afspraak</option></select></div>
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Betaald Bedrag (€)</label><input type="number" step="0.01" id="payment-amount" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"></div>
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Betaaldatum</label><input type="date" id="payment-date" required class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary"></div>
+                    <div><label class="block text-sm font-medium text-gray-700 mb-1">Betaalmethode</label>
+                        <select id="payment-method" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary">
+                            <option value="cash">Contant</option>
+                            <option value="bank">Overschrijving</option>
+                            <option value="card">Kaart</option>
+                            <option value="online">Online</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="mt-6 flex justify-end space-x-3">
+                    <button type="button" onclick="closeModal('payment-modal')" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">Annuleren</button>
+                    <button type="submit" class="bg-success text-white px-5 py-2 rounded-lg hover:bg-green-700 transition">Registreer</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
+    <script>
+        // Supabase Setup
+        const SUPABASE_URL = 'https://oqpbffyrgdduslzmxiuk.supabase.co';
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9xcGJmZnlyZ2RkdXNsem14aXVrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjIyNDAxNzgsImV4cCI6MjA3NzgxNjE3OH0.UwEcPGItaultoWeN6kF_INhTEkTSAV3qI4MuQSoJ3tg';
+        const { createClient } = Supabase;
+        const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        let clients = [], appointments = [], payments = [], user = null, calendar;
+
+        const sidebar = document.getElementById('sidebar');
+        const mainContent = document.getElementById('main-content');
+        const toggleSidebar = document.getElementById('toggleSidebar');
+        const navItems = document.querySelectorAll('.nav-item');
+        const pages = document.querySelectorAll('.page');
+
+        // DOMContentLoaded
+        document.addEventListener('DOMContentLoaded', async () => {
+            await initAuth();
+            if (!user) {
+                showLoginModal();
+                return;
+            }
+            await loadUserProfile(); // Realtime hierin gestart
+            initSidebar();
+            initNavigation();
+            initCalendar();
+            initCharts();
+            await loadAllData();
+            updateAllViews();
+            initModals();
+            initSearch();
+            showPage('dashboard');
+        });
+
+        // Auth
+        async function initAuth() {
+            const { data: { session } } = await supabase.auth.getSession();
+            user = session?.user || null;
+        }
+
+        document.getElementById('login-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const email = document.getElementById('login-email').value;
+            const password = document.getElementById('login-password').value;
+            const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+            if (error) {
+                alert('Fout: ' + error.message);
+            } else {
+                user = data.user;
+                closeModal('login-modal');
+                await loadUserProfile();
+                await loadAllData();
+                updateAllViews();
+                showPage('dashboard');
+            }
+        });
+
+        document.getElementById('logout-btn').addEventListener('click', async () => {
+            await supabase.auth.signOut();
+            location.reload();
+        });
+
+        function showLoginModal() {
+            document.getElementById('login-modal').classList.remove('hidden');
+        }
+
+        async function loadUserProfile() {
+            if (!user) return;
+            const { data } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+            document.getElementById('user-name').textContent = data?.email.split('@')[0] || 'Admin';
+            document.getElementById('user-email').textContent = data?.email || user.email;
+            document.getElementById('user-info').classList.remove('hidden');
+            document.getElementById('logout-btn').classList.remove('hidden');
+            document.getElementById('sidebar').classList.remove('hidden');
+            document.getElementById('main-content').classList.remove('hidden');
+            initRealtime(); // REALTIME PAS HIER
+        }
+
+        // Data
+        async function loadAllData() {
+            const userId = user.id;
+            const [c, a, p] = await Promise.all([
+                supabase.from('clients').select('*').eq('user_id', userId),
+                supabase.from('appointments').select('*').eq('user_id', userId),
+                supabase.from('payments').select('*').eq('user_id', userId)
+            ]);
+            clients = c.data || [];
+            appointments = a.data || [];
+            payments = p.data || [];
+        }
+
+        // Realtime - PAS GESTART NA LOGIN
+        function initRealtime() {
+            if (!user?.id) return;
+            const filter = `user_id=eq.${user.id}`;
+            supabase.channel('clients').on('postgres_changes', { event: '*', schema: 'public', table: 'clients', filter }, () => {
+                loadAllData().then(() => { updateClientsTable(); updateClientSelects(); });
+            }).subscribe();
+            supabase.channel('appointments').on('postgres_changes', { event: '*', schema: 'public', table: 'appointments', filter }, () => {
+                loadAllData().then(() => { renderCalendar(); updateDashboard(); updatePaymentsTable(); });
+            }).subscribe();
+            supabase.channel('payments').on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter }, () => {
+                loadAllData().then(() => { updatePaymentsTable(); updateDashboard(); });
+            }).subscribe();
+        }
+
+        // Save Functions
+        async function saveClient(e) {
+            e.preventDefault();
+            const id = document.getElementById('client-id').value;
+            const data = {
+                user_id: user.id,
+                firstname: document.getElementById('client-firstname').value,
+                lastname: document.getElementById('client-lastname').value,
+                email: document.getElementById('client-email').value,
+                phone: document.getElementById('client-phone').value,
+                address: document.getElementById('client-address').value,
+                updated_at: new Date().toISOString()
+            };
+            const { error } = id
+                ? await supabase.from('clients').update(data).eq('id', id).eq('user_id', user.id)
+                : await supabase.from('clients').insert(data);
+            if (error) alert('Fout: ' + error.message);
+            else {
+                closeModal('client-modal');
+                await loadAllData();
+                updateClientsTable();
+                updateClientSelects();
+                addActivity(`Klant ${data.firstname} ${data.lastname} ${id ? 'bijgewerkt' : 'toegevoegd'}`);
+            }
+        }
+
+        async function saveAppointment(e) {
+            e.preventDefault();
+            const id = document.getElementById('appointment-id').value;
+            const data = {
+                user_id: user.id,
+                client_id: parseInt(document.getElementById('appointment-client').value),
+                datetime: document.getElementById('appointment-datetime').value,
+                duration: parseInt(document.getElementById('appointment-duration').value),
+                notes: document.getElementById('appointment-notes').value,
+                amount: parseFloat(document.getElementById('appointment-amount').value) || 0,
+                updated_at: new Date().toISOString()
+            };
+            if (!data.amount) return alert('Voer een factuurbedrag in');
+            if (!id) {
+                data.invoice_id = generateInvoiceId();
+                data.paid = false;
+            }
+            const { error } = id
+                ? await supabase.from('appointments').update(data).eq('id', id).eq('user_id', user.id)
+                : await supabase.from('appointments').insert(data);
+            if (error) alert('Fout: ' + error.message);
+            else {
+                closeModal('appointment-modal');
+                await loadAllData();
+                renderCalendar();
+                updateDashboard();
+                updatePaymentsTable();
+                addActivity(`Afspraak met ${getClientName(data.client_id)} ${id ? 'bijgewerkt' : 'gepland'}`);
+            }
+        }
+
+        async function savePayment(e) {
+            e.preventDefault();
+            const appointmentId = parseInt(document.getElementById('payment-appointment').value);
+            const amount = parseFloat(document.getElementById('payment-amount').value);
+            const date = document.getElementById('payment-date').value;
+            const method = document.getElementById('payment-method').value;
+            const paymentData = { user_id: user.id, appointment_id: appointmentId, amount, date, method };
+            const { error: payError } = await supabase.from('payments').insert(paymentData);
+            if (payError) return alert('Fout: ' + payError.message);
+            const { error: updateError } = await supabase.from('appointments').update({ paid: true, payment_date: date }).eq('id', appointmentId).eq('user_id', user.id);
+            if (updateError) alert('Fout: ' + updateError.message);
+            else {
+                closeModal('payment-modal');
+                await loadAllData();
+                updatePaymentsTable();
+                renderCalendar();
+                updateDashboard();
+                addActivity(`Betaling van €${amount} ontvangen`);
+            }
+        }
+
+        // Utility
+        function getClientName(id) {
+            const c = clients.find(c => c.id === id);
+            return c ? `${c.firstname} ${c.lastname}` : 'Onbekend';
+        }
+
+        function generateInvoiceId() {
+            const prefix = document.getElementById('invoice-prefix')?.value || 'FAC-';
+            const year = new Date().getFullYear();
+            const count = appointments.filter(a => a.invoice_id?.startsWith(prefix + year)).length + 1;
+            return `${prefix}${year}-${String(count).padStart(3, '0')}`;
+        }
+
+        function updateClientSelects() {
+            const select = document.getElementById('appointment-client');
+            select.innerHTML = '<option value="">Selecteer klant</option>';
+            clients.forEach(c => {
+                const opt = document.createElement('option');
+                opt.value = c.id; opt.textContent = `${c.firstname} ${c.lastname}`;
+                select.appendChild(opt);
+            });
+        }
+
+        function updatePaymentAppointmentSelect() {
+            const select = document.getElementById('payment-appointment');
+            select.innerHTML = '<option value="">Selecteer afspraak</option>';
+            appointments.filter(a => !a.paid && a.amount > 0).forEach(a => {
+                const c = clients.find(cl => cl.id === a.client_id);
+                const opt = document.createElement('option');
+                opt.value = a.id;
+                opt.textContent = `${a.invoice_id} - ${c ? `${c.firstname} ${c.lastname}` : 'Onbekend'} - €${a.amount}`;
+                select.appendChild(opt);
+            });
+        }
+
+        // Tables
+        function updateClientsTable() {
+            const tbody = document.getElementById('clients-table-body');
+            tbody.innerHTML = '';
+            clients.forEach(c => {
+                const appts = appointments.filter(a => a.client_id === c.id);
+                const paid = appts.filter(a => a.paid).reduce((s, a) => s + a.amount, 0);
+                const due = appts.filter(a => !a.paid).reduce((s, a) => s + a.amount, 0);
+                const row = document.createElement('tr');
+                row.className = 'table-row-hover';
+                row.innerHTML = `
+                    <td class="px-6 py-4"><div class="flex items-center"><div class="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center mr-3"><i class="fas fa-user text-gray-500"></i></div><div><div class="text-sm font-medium text-dark">${c.firstname} ${c.lastname}</div><div class="text-sm text-gray-500">${c.email}</div></div></div></td>
+                    <td class="px-6 py-4 text-sm text-gray-900">${c.email}</td>
+                    <td class="px-6 py-4 text-sm text-gray-900">${c.phone || '-'}</td>
+                    <td class="px-6 py-4 text-sm font-medium text-success">€${paid.toFixed(2)}</td>
+                    <td class="px-6 py-4 text-sm font-medium text-warning">€${due.toFixed(2)}</td>
+                    <td class="px-6 py-4 text-sm font-medium">
+                        <button onclick="openClientModal(${c.id})" class="text-primary hover:text-blue-700 mr-3"><i class="fas fa-edit"></i></button>
+                        <button onclick="deleteClient(${c.id})" class="text-accent hover:text-red-700"><i class="fas fa-trash"></i></button>
+                    </td>`;
+                tbody.appendChild(row);
+            });
+            document.getElementById('total-clients').textContent = clients.length;
+        }
+
+        function updatePaymentsTable() {
+            const tbody = document.getElementById('payments-table-body');
+            tbody.innerHTML = '';
+            let total = 0, paidCount = 0, pendingCount = 0;
+            appointments.filter(a => a.amount > 0).forEach(a => {
+                const c = clients.find(cl => cl.id === a.client_id);
+                const status = a.paid ? 'paid' : (new Date(a.datetime) < new Date() ? 'overdue' : 'pending');
+                const statusText = a.paid ? 'Betaald' : (status === 'overdue' ? 'Vervallen' : 'Openstaand');
+                const statusClass = a.paid ? 'status-paid' : (status === 'overdue' ? 'status-overdue' : 'status-pending');
+                total++; if (a.paid) paidCount++; else pendingCount++;
+                const row = document.createElement('tr');
+                row.className = 'table-row-hover';
+                row.innerHTML = `
+                    <td class="px-6 py-4 text-sm text-dark">${c ? `${c.firstname} ${c.lastname}` : 'Onbekend'}</td>
+                    <td class="px-6 py-4 text-sm font-medium">${a.invoice_id}</td>
+                    <td class="px-6 py-4 text-sm font-medium">€${a.amount.toFixed(2)}</td>
+                    <td class="px-6 py-4"><span class="${statusClass}">${statusText}</span></td>
+                    <td class="px-6 py-4 text-sm text-gray-900">${new Date(a.datetime).toLocaleDateString('nl-BE')}</td>
+                    <td class="px-6 py-4 text-sm font-medium">
+                        ${!a.paid ? `<button onclick="payAppointment(${a.id})" class="text-success hover:text-green-700 mr-3"><i class="fas fa-euro-sign"></i></button>` : ''}
+                        <button onclick="editAppointment(${a.id})" class="text-primary hover:text-blue-700 mr-3"><i class="fas fa-edit"></i></button>
+                        <button onclick="deleteAppointment(${a.id})" class="text-accent hover:text-red-700"><i class="fas fa-trash"></i></button>
+                    </td>`;
+                tbody.appendChild(row);
+            });
+            document.getElementById('total-invoices').textContent = total;
+            document.getElementById('paid-invoices').textContent = paidCount;
+            document.getElementById('pending-invoices').textContent = pendingCount;
+        }
+
+        // Modals
+        function openClientModal(id = null) {
+            const modal = document.getElementById('client-modal');
+            const title = document.getElementById('client-modal-title');
+            if (id) {
+                const c = clients.find(cl => cl.id === id);
+                document.getElementById('client-id').value = c.id;
+                document.getElementById('client-firstname').value = c.firstname;
+                document.getElementById('client-lastname').value = c.lastname;
+                document.getElementById('client-email').value = c.email;
+                document.getElementById('client-phone').value = c.phone || '';
+                document.getElementById('client-address').value = c.address || '';
+                title.textContent = 'Klant Bewerken';
+            } else {
+                document.getElementById('client-form').reset();
+                document.getElementById('client-id').value = '';
+                title.textContent = 'Nieuwe Klant';
+            }
+            modal.classList.remove('hidden');
+        }
+
+        function openAppointmentModal(id = null, date = null) {
+            const modal = document.getElementById('appointment-modal');
+            const title = document.getElementById('appointment-modal-title');
+            updateClientSelects();
+            if (id) {
+                const a = appointments.find(ap => ap.id === id);
+                document.getElementById('appointment-id').value = a.id;
+                document.getElementById('appointment-client').value = a.client_id;
+                document.getElementById('appointment-datetime').value = a.datetime.slice(0, 16);
+                document.getElementById('appointment-duration').value = a.duration;
+                document.getElementById('appointment-notes').value = a.notes || '';
+                document.getElementById('appointment-amount').value = a.amount;
+                title.textContent = 'Afspraak Bewerken';
+            } else {
+                document.getElementById('appointment-form').reset();
+                document.getElementById('appointment-id').value = '';
+                if (date) {
+                    const d = new Date(date);
+                    const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}T${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+                    document.getElementById('appointment-datetime').value = iso;
+                }
+                document.getElementById('appointment-duration').value = 60;
+                title.textContent = 'Nieuwe Afspraak';
+            }
+            modal.classList.remove('hidden');
+        }
+
+        function openPaymentModal() {
+            updatePaymentAppointmentSelect();
+            document.getElementById('payment-date').value = new Date().toISOString().split('T')[0];
+            document.getElementById('payment-modal').classList.remove('hidden');
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        function payAppointment(id) {
+            const a = appointments.find(ap => ap.id === id);
+            document.getElementById('payment-appointment').value = id;
+            document.getElementById('payment-amount').value = a.amount;
+            document.getElementById('payment-date').value = new Date().toISOString().split('T')[0];
+            openPaymentModal();
+        }
+
+        function editAppointment(id) {
+            openAppointmentModal(id);
+        }
+
+        async function deleteClient(id) {
+            if (confirm('Klant en alle gerelateerde afspraken verwijderen?')) {
+                await supabase.from('clients').delete().eq('id', id).eq('user_id', user.id);
+                await loadAllData();
+                updateClientsTable(); renderCalendar(); updatePaymentsTable();
+            }
+        }
+
+        async function deleteAppointment(id) {
+            if (confirm('Afspraak verwijderen?')) {
+                await Promise.all([
+                    supabase.from('appointments').delete().eq('id', id).eq('user_id', user.id),
+                    supabase.from('payments').delete().eq('appointment_id', id).eq('user_id', user.id)
+                ]);
+                await loadAllData();
+                renderCalendar(); updateDashboard(); updatePaymentsTable();
+            }
+        }
+
+        // Calendar
+        function initCalendar() {
+            const el = document.getElementById('calendar');
+            calendar = new FullCalendar.Calendar(el, {
+                initialView: 'dayGridMonth',
+                headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' },
+                events: getCalendarEvents(),
+                eventClick: info => editAppointment(info.event.id),
+                dateClick: info => openAppointmentModal(null, info.dateStr),
+                locale: 'nl',
+                buttonText: { today: 'Vandaag', month: 'Maand', week: 'Week', day: 'Dag' }
+            });
+            calendar.render();
+        }
+
+        function getCalendarEvents() {
+            return appointments.map(a => {
+                const c = clients.find(cl => cl.id === a.client_id);
+                const start = new Date(a.datetime);
+                const end = new Date(start.getTime() + a.duration * 60000);
+                return {
+                    id: a.id,
+                    title: `${a.paid ? 'Paid' : 'Pending'} ${c ? `${c.firstname} ${c.lastname}` : 'Onbekend'} - €${a.amount}`,
+                    start, end,
+                    backgroundColor: a.paid ? '#16A34A' : '#D97706',
+                    borderColor: a.paid ? '#16A34A' : '#D97706'
+                };
+            });
+        }
+
+        function renderCalendar() {
+            calendar.removeAllEvents();
+            calendar.addEventSource(getCalendarEvents());
+        }
+
+        // Dashboard
+        function updateDashboard() {
+            const today = new Date().toISOString().split('T')[0];
+            const todayAppts = appointments.filter(a => a.datetime.startsWith(today)).length;
+            const pending = appointments.filter(a => !a.paid && a.amount > 0).reduce((s, a) => s + a.amount, 0);
+            const paid = payments.reduce((s, p) => s + p.amount, 0);
+            document.getElementById('today-appointments').textContent = todayAppts;
+            document.getElementById('pending-amount').textContent = `€${pending.toFixed(2)}`;
+            document.getElementById('total-paid').textContent = `€${paid.toFixed(2)}`;
+            updateRecentActivity();
+            updateDashboardCharts();
+        }
+
+        let charts = {};
+        function initCharts() {
+            charts.monthlyRevenue = new Chart(document.getElementById('monthlyRevenueChart'), {
+                type: 'line',
+                data: { labels: [], datasets: [{ label: 'Inkomsten', data: [], borderColor: '#1E40AF', backgroundColor: 'rgba(30,64,175,0.1)', fill: true }] },
+                options: { responsive: true, plugins: { legend: { display: false } } }
+            });
+        }
+
+        function updateDashboardCharts() {
+            const monthly = getMonthlyRevenue();
+            charts.monthlyRevenue.data.labels = monthly.labels;
+            charts.monthlyRevenue.data.datasets[0].data = monthly.data;
+            charts.monthlyRevenue.update();
+        }
+
+        function getMonthlyRevenue() {
+            const months = ['Jan', 'Feb', 'Maa', 'Apr', 'Mei', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dec'];
+            const data = Array(12).fill(0);
+            payments.forEach(p => {
+                const d = new Date(p.date);
+                if (d.getFullYear() === new Date().getFullYear()) data[d.getMonth()] += p.amount;
+            });
+            return { labels: months, data };
+        }
+
+        // Navigation
+        function initSidebar() {
+            toggleSidebar.addEventListener('click', () => {
+                sidebar.classList.toggle('closed');
+                mainContent.style.marginLeft = sidebar.classList.contains('closed') ? '70px' : 'var(--sidebar-width)';
+            });
+        }
+
+        function initNavigation() {
+            navItems.forEach(item => {
+                item.addEventListener('click', e => {
+                    e.preventDefault();
+                    const page = item.getAttribute('data-page');
+                    showPage(page);
+                    navItems.forEach(i => i.classList.remove('active'));
+                    item.classList.add('active');
+                });
+            });
+        }
+
+        function showPage(pageId) {
+            pages.forEach(p => p.classList.add('hidden'));
+            document.getElementById(`${pageId}-page`).classList.remove('hidden');
+            if (pageId === 'calendar') renderCalendar();
+            if (pageId === 'analytics') updateAnalytics();
+        }
+
+        function updateAllViews() {
+            updateClientsTable();
+            updatePaymentsTable();
+            renderCalendar();
+            updateDashboard();
+        }
+
+        // Search
+        function initSearch() {
+            document.getElementById('client-search').addEventListener('input', () => {
+                const term = document.getElementById('client-search').value.toLowerCase();
+                document.querySelectorAll('#clients-table-body tr').forEach(row => {
+                    row.style.display = row.textContent.toLowerCase().includes(term) ? '' : 'none';
+                });
+            });
+            document.getElementById('payment-search').addEventListener('input', () => {
+                const term = document.getElementById('payment-search').value.toLowerCase();
+                document.querySelectorAll('#payments-table-body tr').forEach(row => {
+                    row.style.display = row.textContent.toLowerCase().includes(term) ? '' : 'none';
+                });
+            });
+        }
+
+        // Activity
+        let activityLog = [];
+        function addActivity(text) {
+            activityLog.unshift({ text, time: new Date() });
+            if (activityLog.length > 50) activityLog.pop();
+            if (!document.getElementById('dashboard-page').classList.contains('hidden')) updateRecentActivity();
+        }
+
+        function updateRecentActivity() {
+            const container = document.getElementById('recent-activity');
+            container.innerHTML = '';
+            activityLog.slice(0, 5).forEach(act => {
+                const div = document.createElement('div');
+                div.className = 'flex items-start space-x-3';
+                div.innerHTML = `<div class="w-8 h-8 rounded-full bg-primary bg-opacity-10 flex items-center justify-center flex-shrink-0"><i class="fas fa-info-circle text-primary text-xs"></i></div><div class="flex-1"><p class="text-sm text-dark">${act.text}</p><p class="text-xs text-gray-500">${formatRelativeTime(act.time)}</p></div>`;
+                container.appendChild(div);
+            });
+        }
+
+        function formatRelativeTime(date) {
+            const diff = Date.now() - date.getTime();
+            const minutes = Math.floor(diff / 60000);
+            const hours = Math.floor(minutes / 60);
+            const days = Math.floor(hours / 24);
+            if (minutes < 1) return 'zojuist';
+            if (minutes < 60) return `${minutes} min geleden`;
+            if (hours < 24) return `${hours} uur geleden`;
+            return `${days} dag${days > 1 ? 'en' : ''} geleden`;
+        }
+
+        // Analytics
+        async function updateAnalytics() {
+            updateRevenueTrendChart();
+            updateTopClientsChart();
+            updatePaymentBehaviorChart();
+            updateAppointmentFrequencyChart();
+            updateKPIs();
+        }
+
+        function updateKPIs() {
+            let totalDays = 0, count = 0;
+            payments.forEach(p => {
+                const a = appointments.find(ap => ap.id === p.appointment_id);
+                if (a && a.paid) {
+                    totalDays += Math.max(0, Math.floor((new Date(p.date) - new Date(a.datetime)) / 86400000));
+                    count++;
+                }
+            });
+            document.getElementById('avg-payment-days').textContent = count > 0 ? Math.round(totalDays / count) + ' dagen' : 'N/A';
+            const repeat = clients.filter(c => appointments.filter(a => a.client_id === c.id).length > 1).length;
+            document.getElementById('retention-rate').textContent = clients.length > 0 ? Math.round((repeat / clients.length) * 100) + '%' : '0%';
+            const invoiced = appointments.filter(a => a.amount > 0);
+            const avg = invoiced.length > 0 ? invoiced.reduce((s, a) => s + a.amount, 0) / invoiced.length : 0;
+            document.getElementById('avg-invoice').textContent = `€${avg.toFixed(2)}`;
+        }
+
+        function saveInvoiceSettings() {
+            alert('Instellingen opgeslagen!');
+        }
+
+        // Init Modals
+        function initModals() {
+            document.getElementById('add-client-btn').addEventListener('click', () => openClientModal());
+            document.getElementById('add-appointment-btn').addEventListener('click', () => openAppointmentModal());
+            document.getElementById('add-payment-btn').addEventListener('click', () => openPaymentModal());
+            document.getElementById('client-form').addEventListener('submit', saveClient);
+            document.getElementById('appointment-form').addEventListener('submit', saveAppointment);
+            document.getElementById('payment-form').addEventListener('submit', savePayment);
+        }
+    </script>
+</body>
+</html>
